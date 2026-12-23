@@ -52,7 +52,7 @@ Upon completion, you will find `AnOpenRGBWallpaperPlugin.dll` (on Windows) or `A
 2. Start the **OpenRGB** application.
 3. Open the **Settings** tab and go to **Plugins**. You should see the **OpenRGB Wallpaper Engine & Lively Wallpaper** plugin listed. Click **Enable**.
 4. A new **Wallpaper Devices** sub-tab will appear in your settings.
-5. In this tab:
-   * Configure the host and UDP port of the Wallpaper Engine/Lively Wallpaper (defaults to `127.0.0.1:8133`).
-   * Configure Matrix settings (Aspect Ratio, Grid Density, Shapes, Blur) to align with your Wallpaper Engine/Lively Wallpaper's configuration.
-6. Click **Save Settings** to persist the configuration and start sync colors in real-time.
+5. In this tab, click **Add Device** once for each display running [RGB Wallpaper](https://github.com/qiangqiang101/RGB-Wallpaper):
+   * Set the host and **UDP Port** to the port that display shows on screen (host `127.0.0.1`; the primary display uses `8133`, the others `8134`, `8135`, … from left to right). New devices get the next port automatically.
+   * Configure Matrix settings (Aspect Ratio, Grid Density, Shapes, Blur) to match that display.
+6. Click **Save Changes** to persist the configuration and start syncing colors in real time.

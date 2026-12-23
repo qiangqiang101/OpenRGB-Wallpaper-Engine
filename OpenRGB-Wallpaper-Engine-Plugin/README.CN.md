@@ -52,7 +52,7 @@
 2. 启动 **OpenRGB** 应用程序。
 3. 打开 **设置 (Settings)** 选项卡并转到 **插件 (Plugins)**。你应该会看到列出的 **OpenRGB Wallpaper Engine & Lively Wallpaper** 插件。点击 **启用 (Enable)**。
 4. 设置中将出现一个新的 **壁纸设备 (Wallpaper Devices)** 子选项卡。
-5. 在此选项卡中：
-   * 配置 Wallpaper Engine/Lively Wallpaper 的主机地址与 UDP 端口（默认为 `127.0.0.1:8133`）。
-   * 配置矩阵设置（宽高比、网格密度、形状、模糊程度），使其与 Wallpaper Engine/Lively Wallpaper 的配置一致。
-6. 点击 **保存设置 (Save Settings)** 保持配置，即可开始实时同步色彩。
+5. 在此选项卡中，为每个运行 [RGB Wallpaper](https://github.com/qiangqiang101/RGB-Wallpaper/blob/main/README.CN.md) 的显示器点击一次 **Add Device**：
+   * 将主机地址和 **UDP Port** 设为该显示器屏幕上显示的端口（主机 `127.0.0.1`；主显示器使用 `8133`，其他显示器从左到右依次为 `8134`、`8135`……）。新设备会自动使用下一个端口。
+   * 配置矩阵设置（宽高比、网格密度、形状、模糊程度），使其与该显示器一致。
+6. 点击 **保存更改 (Save Changes)** 保存配置，即可开始实时同步色彩。

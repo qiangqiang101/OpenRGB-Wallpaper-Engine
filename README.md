@@ -2,7 +2,7 @@
 ![Github All Releases](https://img.shields.io/github/downloads/qiangqiang101/OpenRGB-Wallpaper-Engine/total.svg)
 ![GitHub release (latest by date)](https://img.shields.io/github/v/release/qiangqiang101/OpenRGB-Wallpaper-Engine)
 ![GitHub](https://img.shields.io/github/license/qiangqiang101/OpenRGB-Wallpaper-Engine)
-![GitHub branch checks state](https://img.shields.io/github/checks-status/qiangqiang101/OpenRGB-Wallpaper-Engine/master)
+![GitHub branch checks state](https://img.shields.io/github/checks-status/qiangqiang101/OpenRGB-Wallpaper-Engine/main)
 ![GitHub issues](https://img.shields.io/github/issues/qiangqiang101/OpenRGB-Wallpaper-Engine)
 ![GitHub forks](https://img.shields.io/github/forks/qiangqiang101/OpenRGB-Wallpaper-Engine?style=social)
 ![GitHub Repo stars](https://img.shields.io/github/stars/qiangqiang101/OpenRGB-Wallpaper-Engine?style=social)
@@ -47,16 +47,23 @@ Turn your wallpaper into an OpenRGB device. You can now control the RGB lighting
 - [Linux i386](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
 
 ### Wallpaper Client
-[GitHub](https://github.com/qiangqiang101/RGB-Wallpaper/releases) | [GitLab](https://gitlab.com/nollie/RGB-Wallpaper/-/releases)
+Download **RGB Wallpaper** (`RGB-Wallpaper-Setup-x.y.z.exe`) from [GitHub](https://github.com/qiangqiang101/RGB-Wallpaper/releases) or [GitLab](https://gitlab.com/nollie/RGB-Wallpaper/-/releases). One installer sets it up for Lively Wallpaper and/or Wallpaper Engine, for all your displays. Linux packages are on the same page. See the [RGB Wallpaper README](https://github.com/qiangqiang101/RGB-Wallpaper) for details.
 
 ## Cover Images
 [Cover Images](coverimages.md)
 
+# 🖥️ Setup & Multiple Displays
+1. Install the plugin (see [How to Install and Use](OpenRGB-Wallpaper-Engine-Plugin/README.md#-how-to-install-and-use)) and RGB Wallpaper, then apply **RGB Wallpaper** to each display in Lively Wallpaper or Wallpaper Engine.
+2. Each display shows its port in the middle of the screen until it receives lighting: the primary display uses **8133**, the others **8134**, **8135**, … from left to right.
+3. In OpenRGB, open the plugin's **Wallpaper Devices** tab, click **Add Device** once per display, set **UDP Port** to that display's port (host `127.0.0.1`), and click **Save Changes**. New devices get the next port automatically (8133, 8134, …).
+4. The port label disappears as soon as lighting arrives.
+
+> **Tip:** to show the LEDs without a cover image, enter `none` in the **Cover Image** field.
+
 # 🚧 Prerequisite
 - [OpenRGB by CalcProgrammer1](https://gitlab.com/CalcProgrammer1/OpenRGB)
-- [.NET 10.0 Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
-- [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) or [Lively Wallpaper](https://github.com/rocksdanister/lively/releases/latest)
-- [Wallpaper Client (GitHub)](https://github.com/qiangqiang101/RGB-Wallpaper/releases) or [Wallpaper Client (GitLab)](https://gitlab.com/nollie/RGB-Wallpaper/-/releases)
+- [Lively Wallpaper](https://github.com/rocksdanister/lively/releases/latest) (recommended) or [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/). Current Wallpaper Engine versions no longer run Application wallpapers; only its `windows_7_support` branch does ([how to switch](https://github.com/qiangqiang101/RGB-Wallpaper/blob/main/WPE.md)). On Linux neither is needed.
+- [Wallpaper Client (GitHub)](https://github.com/qiangqiang101/RGB-Wallpaper/releases) or [Wallpaper Client (GitLab)](https://gitlab.com/nollie/RGB-Wallpaper/-/releases). No .NET runtime is needed.
 
 # 🔨 Build yourself
 1. Open your terminal or developer command prompt in this directory:
@@ -84,5 +91,6 @@ Turn your wallpaper into an OpenRGB device. You can now control the RGB lighting
 
 Upon completion, you will find `AnOpenRGBWallpaperPlugin.dll` (on Windows) or `AnOpenRGBWallpaperPlugin.so` (on Linux) in your build folder.
 
-# 🚀 Similar Projects
-- [SignalRGB Wallpaper Engine](https://github.com/qiangqiang101/SignalRGB-Wallpaper-Engine) 
+# 🚀 Related Projects
+- [RGB Wallpaper](https://github.com/qiangqiang101/RGB-Wallpaper): the wallpaper client
+- [SignalRGB Wallpaper Engine](https://github.com/qiangqiang101/SignalRGB-Wallpaper-Engine)
