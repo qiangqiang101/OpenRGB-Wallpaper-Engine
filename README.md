@@ -31,15 +31,6 @@ Turn your wallpaper into an OpenRGB device. You can now control the RGB lighting
 
 # 🛠️ Download
 ### Wallpaper Plugin
-## OpenRGB 0.9+ Pipeline/Next (Plugin API Version 5)
-- [Windows 64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
-- [Linux amd64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
-- [Linux arm64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
-- [Linux armhf](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
-- [Linux i386](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
-
-## OpenRGB 1.0 RC - 1.0 RC3 (Plugin API Version 4)
-- [Windows 86](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
 - [Windows 64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
 - [Linux amd64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
 - [Linux arm64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)

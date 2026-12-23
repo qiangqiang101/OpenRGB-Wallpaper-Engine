@@ -31,15 +31,6 @@
 
 # 🛠️ 下载
 ### 壁纸插件
-## OpenRGB 0.9+ Pipeline/Next (插件 API 版本 5)
-- [Windows 64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
-- [Linux amd64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
-- [Linux arm64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
-- [Linux armhf](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
-- [Linux i386](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
-
-## OpenRGB 1.0 RC - 1.0 RC3 (插件 API 版本 4)
-- [Windows 86](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
 - [Windows 64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
 - [Linux amd64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
 - [Linux arm64](https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine/releases)
