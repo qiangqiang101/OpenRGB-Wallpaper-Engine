@@ -141,14 +141,39 @@ static void DeviceUpdateLEDs(void* obj_ptr)
     WallpaperDeviceConfig*          dev_ptr     = (WallpaperDeviceConfig*)obj_ptr;
     OpenRGBWallpaperEnginePlugin*   this_ptr    = (OpenRGBWallpaperEnginePlugin*)dev_ptr->parent;
 
-    this_ptr->SendRGBData(*dev_ptr);
+    if (this_ptr)
+    {
+        this_ptr->SendRGBData(*dev_ptr);
+    }
+}
+
+static void ReadDeviceFromJson(WallpaperDeviceConfig& dev, const QJsonObject& obj)
+{
+    WallpaperDeviceConfig def;
+    dev.name            = obj["name"].toString(def.name);
+    dev.host            = obj["host"].toString(def.host);
+    dev.port            = obj["port"].toInt(def.port);
+    dev.size            = obj["size"].toString(def.size);
+    dev.tier            = obj["tier"].toString(def.tier);
+    dev.blur            = obj["blur"].toInt(def.blur);
+    dev.shape           = obj["shape"].toInt(def.shape);
+    dev.radius          = obj["radius"].toInt(def.radius);
+    dev.padding         = obj["padding"].toInt(def.padding);
+    dev.bg_color        = obj["bg_color"].toString(def.bg_color);
+    dev.shutdown_color  = obj["shutdown_color"].toString(def.shutdown_color);
+    dev.cover_image     = obj["cover_image"].toString();
+    dev.shutdown_effect = obj["shutdown_effect"].toInt(def.shutdown_effect);
+    dev.show_fps        = obj["show_fps"].toBool(def.show_fps);
+    dev.fps             = std::clamp(obj["fps"].toInt(WALLPAPER_FPS_DEFAULT), WALLPAPER_FPS_MIN, WALLPAPER_FPS_MAX);
+    dev.cover_stretch   = obj["cover_stretch"].toInt(def.cover_stretch);
 }
 
 OpenRGBWallpaperEnginePlugin::OpenRGBWallpaperEnginePlugin()
 {
-    plugin_api = nullptr;
-    widget     = nullptr;
-    udp_socket = INVALID_SOCKET;
+    plugin_api  = nullptr;
+    widget      = nullptr;
+    udp_socket  = INVALID_SOCKET;
+    wsa_started = false;
 }
 
 OpenRGBWallpaperEnginePlugin::~OpenRGBWallpaperEnginePlugin()
@@ -161,7 +186,7 @@ OpenRGBPluginInfo OpenRGBWallpaperEnginePlugin::GetPluginInfo()
     OpenRGBPluginInfo info;
     info.Name        = "OpenRGB Wallpaper Engine & Lively Wallpaper Plugin";
     info.Description = "Turn your wallpaper into an OpenRGB device. You can now control the RGB lighting on your wallpaper and synchronize wallpaper with other OpenRGB compatible devices by OpenRGB.";
-    info.Version     = "2.0.0";
+    info.Version     = "2.3.0";
     info.Commit      = "master";
     info.URL         = "https://github.com/qiangqiang101/OpenRGB-Wallpaper-Engine";
     info.Location    = OPENRGB_PLUGIN_LOCATION_SETTINGS;
@@ -175,15 +200,20 @@ unsigned int OpenRGBWallpaperEnginePlugin::GetPluginAPIVersion()
     return OPENRGB_PLUGIN_API_VERSION;
 }
 
-void OpenRGBWallpaperEnginePlugin::CreateController(WallpaperDeviceConfig& dev)
+void OpenRGBWallpaperEnginePlugin::BuildSetup(WallpaperDeviceConfig& dev)
 {
+    dev.setup                                               = RGBController_Setup{};
     dev.setup.object_ptr                                    = (void *)&dev;
 
     dev.setup.name                                          = dev.name.toStdString();
     dev.setup.vendor                                        = "SignalRGB-WPE";
     dev.setup.description                                   = "Virtual Wallpaper Engine Device";
+    // Device identity: the Effects plugin and OpenRGB profiles match saved
+    // devices on name, vendor, description, version, serial and location, so
+    // keep this fixed across plugin releases
     dev.setup.version                                       = "2.0.0";
-    dev.setup.type                                          = DEVICE_TYPE_VIRTUAL;
+    dev.setup.type                                          = DEVICE_TYPE_MONITOR; // Monitor icon in the Devices tab; also part of profile matching, keep fixed
+    dev.setup.flags                                         = 0;
 
     // Add Direct Mode
     mode direct_mode;
@@ -191,12 +221,11 @@ void OpenRGBWallpaperEnginePlugin::CreateController(WallpaperDeviceConfig& dev)
     direct_mode.value                                       = 0;
     direct_mode.flags                                       = MODE_FLAG_HAS_PER_LED_COLOR;
     direct_mode.color_mode                                  = MODE_COLORS_PER_LED;
-    dev.setup.modes.resize(1);
-    dev.setup.modes[0]                                      = direct_mode;
+    dev.setup.modes.push_back(direct_mode);
     dev.setup.active_mode                                   = 0;
 
     SizeGrid grid                                           = GetGridSize(dev.size, dev.tier);
-    
+
     zone wpe_zone;
     wpe_zone.name                                           = "Wallpaper Matrix";
     wpe_zone.type                                           = ZONE_TYPE_MATRIX;
@@ -204,21 +233,19 @@ void OpenRGBWallpaperEnginePlugin::CreateController(WallpaperDeviceConfig& dev)
     wpe_zone.leds_min                                       = wpe_zone.leds_count;
     wpe_zone.leds_max                                       = wpe_zone.leds_count;
     wpe_zone.start_idx                                      = 0;
-    
+
     wpe_zone.matrix_map.Set(grid.h, grid.w, nullptr);
 
-    for (unsigned int y = 0; y < grid.h; ++y)
+    for (int y = 0; y < grid.h; ++y)
     {
-        for (unsigned int x = 0; x < grid.w; ++x)
+        for (int x = 0; x < grid.w; ++x)
         {
             wpe_zone.matrix_map.map[y * grid.w + x] = y * grid.w + x;
         }
     }
-    
-    dev.setup.zones.resize(1);
-    dev.setup.zones[0]                                      = wpe_zone;
-    
-    dev.setup.leds.clear();
+
+    dev.setup.zones.push_back(wpe_zone);
+
     for (int i = 0; i < grid.w * grid.h; ++i)
     {
         led new_led;
@@ -236,47 +263,67 @@ void OpenRGBWallpaperEnginePlugin::CreateController(WallpaperDeviceConfig& dev)
     dev.setup.DeviceUpdateZoneMode                          = nullptr;
     dev.setup.DeviceUpdateDeviceSpecificConfiguration       = nullptr;
     dev.setup.DeviceUpdateDeviceSpecificZoneConfiguration   = nullptr;
+}
 
-    dev.controller                                          = plugin_api->CreateVirtualRGBController(&dev.setup);
-    plugin_api->RegisterVirtualRGBController(dev.controller);
+void OpenRGBWallpaperEnginePlugin::CreateController(WallpaperDeviceConfig& dev)
+{
+    dev.parent      = this;
+    BuildSetup(dev);
+    dev.controller  = plugin_api->CreateVirtualRGBController(&dev.setup);
 }
 
 void OpenRGBWallpaperEnginePlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
 {
     plugin_api = plugin_api_ptr;
-    
+
     LoadConfig();
     InitSocket();
-    
+
     // Register controllers
-    for (WallpaperDeviceConfig& dev : devices)
+    for (auto& dev : devices)
     {
-        CreateController(dev);
+        CreateController(*dev);
+        plugin_api->RegisterVirtualRGBController(dev->controller);
+        dev->registered = true;
 
         // Push initial/black frame to trigger connection
-        SendRGBData(dev);
+        SendRGBData(*dev);
     }
 }
 
 void OpenRGBWallpaperEnginePlugin::Unload()
 {
-    // Unregister and delete virtual controllers
-    if (plugin_api)
-    {
-        for (WallpaperDeviceConfig& dev : devices)
-        {
-            plugin_api->UnregisterVirtualRGBController(dev.controller);
-            plugin_api->DeleteVirtualRGBController(dev.controller);
-        }
-    }
-
-    CloseSocket();
-    
     if (widget)
     {
         delete widget;
         widget = nullptr;
     }
+
+    // Unregister and delete virtual controllers. Unload can run twice (OpenRGB
+    // calls it, then the destructor does), so everything is cleared afterwards.
+    if (plugin_api)
+    {
+        for (auto* list : { &devices, &retired_devices })
+        {
+            for (auto& dev : *list)
+            {
+                if (dev->controller)
+                {
+                    plugin_api->UnregisterVirtualRGBController(dev->controller);
+                    plugin_api->DeleteVirtualRGBController(dev->controller);
+                    dev->controller = nullptr;
+                    dev->registered = false;
+                }
+            }
+        }
+    }
+
+    devices.clear();
+    retired_devices.clear();
+    last_settings_map.clear();
+    plugin_api = nullptr;
+
+    CloseSocket();
 }
 
 QWidget* OpenRGBWallpaperEnginePlugin::GetWidget()
@@ -299,55 +346,28 @@ void OpenRGBWallpaperEnginePlugin::LoadConfig()
     devices.clear();
     QString path = GetSettingsFilePath();
     QFile file(path);
-    if (!file.exists() || !file.open(QIODevice::ReadOnly))
+    if (file.exists() && file.open(QIODevice::ReadOnly))
+    {
+        QByteArray data = file.readAll();
+        file.close();
+
+        QJsonArray arr = QJsonDocument::fromJson(data).array();
+        for (int i = 0; i < arr.size(); ++i)
+        {
+            auto dev = std::make_unique<WallpaperDeviceConfig>();
+            dev->parent = this;
+            ReadDeviceFromJson(*dev, arr[i].toObject());
+            devices.push_back(std::move(dev));
+        }
+    }
+
+    if (devices.empty())
     {
         // Add a default device
-        WallpaperDeviceConfig def;
-        def.parent = this;
-        def.name = "Primary Display";
-        def.host = "127.0.0.1";
-        def.port = 8133;
-        def.size = "16:9 Landscape";
-        def.tier = "Normal";
-        def.blur = 20;
-        def.shape = 0;
-        def.radius = 2;
-        def.padding = 0;
-        def.bg_color = "#000000";
-        def.shutdown_color = "#009bde";
-        def.shutdown_effect = 0;
-        def.show_fps = false;
-        def.cover_stretch = 2;
-        devices.push_back(def);
-        return;
-    }
-    
-    QByteArray data = file.readAll();
-    file.close();
-    
-    QJsonDocument doc = QJsonDocument::fromJson(data);
-    QJsonArray arr = doc.array();
-    for (int i = 0; i < arr.size(); ++i)
-    {
-        QJsonObject obj = arr[i].toObject();
-        WallpaperDeviceConfig dev;
-        dev.parent = this;
-        dev.name = obj["name"].toString();
-        dev.host = obj["host"].toString();
-        dev.port = obj["port"].toInt();
-        dev.size = obj["size"].toString();
-        dev.tier = obj["tier"].toString();
-        dev.blur = obj["blur"].toInt();
-        dev.shape = obj["shape"].toInt();
-        dev.radius = obj["radius"].toInt();
-        dev.padding = obj["padding"].toInt();
-        dev.bg_color = obj["bg_color"].toString();
-        dev.shutdown_color = obj["shutdown_color"].toString();
-        dev.cover_image = obj["cover_image"].toString();
-        dev.shutdown_effect = obj["shutdown_effect"].toInt(0);
-        dev.show_fps = obj["show_fps"].toBool(false);
-        dev.cover_stretch = obj["cover_stretch"].toInt(2);
-        devices.push_back(dev);
+        auto def = std::make_unique<WallpaperDeviceConfig>();
+        def->parent = this;
+        def->name   = "Primary Display";
+        devices.push_back(std::move(def));
     }
 }
 
@@ -360,58 +380,103 @@ void OpenRGBWallpaperEnginePlugin::SaveConfig()
     {
         dir.mkpath(".");
     }
-    
+
+    QJsonArray arr;
+    {
+        std::lock_guard<std::mutex> lock(config_mutex);
+        for (const auto& dev : devices)
+        {
+            QJsonObject obj;
+            obj["name"]             = dev->name;
+            obj["host"]             = dev->host;
+            obj["port"]             = dev->port;
+            obj["size"]             = dev->size;
+            obj["tier"]             = dev->tier;
+            obj["blur"]             = dev->blur;
+            obj["shape"]            = dev->shape;
+            obj["radius"]           = dev->radius;
+            obj["padding"]          = dev->padding;
+            obj["bg_color"]         = dev->bg_color;
+            obj["shutdown_color"]   = dev->shutdown_color;
+            obj["cover_image"]      = dev->cover_image;
+            obj["shutdown_effect"]  = dev->shutdown_effect;
+            obj["show_fps"]         = dev->show_fps;
+            obj["fps"]              = dev->fps;
+            obj["cover_stretch"]    = dev->cover_stretch;
+            arr.append(obj);
+        }
+    }
+
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly))
     {
         return;
     }
-    
-    QJsonArray arr;
-    for (const auto& dev : devices)
-    {
-        QJsonObject obj;
-        obj["name"] = dev.name;
-        obj["host"] = dev.host;
-        obj["port"] = dev.port;
-        obj["size"] = dev.size;
-        obj["tier"] = dev.tier;
-        obj["blur"] = dev.blur;
-        obj["shape"] = dev.shape;
-        obj["radius"] = dev.radius;
-        obj["padding"] = dev.padding;
-        obj["bg_color"] = dev.bg_color;
-        obj["shutdown_color"] = dev.shutdown_color;
-        obj["cover_image"] = dev.cover_image;
-        obj["shutdown_effect"] = dev.shutdown_effect;
-        obj["show_fps"] = dev.show_fps;
-        obj["cover_stretch"] = dev.cover_stretch;
-        arr.append(obj);
-    }
-    QJsonDocument doc(arr);
-    file.write(doc.toJson(QJsonDocument::Indented));
+    file.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
     file.close();
 }
 
-void OpenRGBWallpaperEnginePlugin::RecreateControllers()
+void OpenRGBWallpaperEnginePlugin::AddDevice(std::unique_ptr<WallpaperDeviceConfig> dev)
+{
+    dev->parent = this;
+    std::lock_guard<std::mutex> lock(config_mutex);
+    devices.push_back(std::move(dev));
+}
+
+void OpenRGBWallpaperEnginePlugin::RemoveDevice(int idx)
+{
+    std::lock_guard<std::mutex> lock(config_mutex);
+    if (idx < 0 || idx >= (int)devices.size()) return;
+
+    // Its controller stays registered until Save Changes, and the config object
+    // stays alive until Unload, so pending callbacks never hit freed memory.
+    if (devices[idx]->controller)
+    {
+        retired_devices.push_back(std::move(devices[idx]));
+    }
+    devices.erase(devices.begin() + idx);
+}
+
+void OpenRGBWallpaperEnginePlugin::ApplyControllers()
 {
     if (!plugin_api) return;
-    
-    // Unregister and delete old ones
-    for (WallpaperDeviceConfig& dev : devices)
-    {
-        plugin_api->UnregisterVirtualRGBController(dev.controller);
-        plugin_api->DeleteVirtualRGBController(dev.controller);
-    }
-    last_settings_map.clear();
-    
-    // Register new ones
-    for (WallpaperDeviceConfig& dev : devices)
-    {
-        CreateController(dev);
 
-        // Push initial config settings
-        SendRGBData(dev);
+    // Unregister controllers of removed devices. They are not deleted here:
+    // OpenRGB's GUI and other plugins drop their pointers asynchronously.
+    for (auto& dev : retired_devices)
+    {
+        if (dev->controller && dev->registered)
+        {
+            plugin_api->UnregisterVirtualRGBControllerInThread(dev->controller);
+            dev->registered = false;
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(config_mutex);
+        last_settings_map.clear();
+    }
+
+    for (auto& dev : devices)
+    {
+        if (dev->controller)
+        {
+            // Reconfigure in place, so every existing reference stays valid
+            BuildSetup(*dev);
+            plugin_api->UpdateVirtualRGBController(dev->controller, &dev->setup);
+        }
+        else
+        {
+            CreateController(*dev);
+        }
+
+        if (!dev->registered)
+        {
+            plugin_api->RegisterVirtualRGBControllerInThread(dev->controller);
+            dev->registered = true;
+        }
+
+        SendRGBData(*dev);
     }
 }
 
@@ -419,7 +484,7 @@ void OpenRGBWallpaperEnginePlugin::InitSocket()
 {
 #ifdef _WIN32
     WSADATA wsaData;
-    WSAStartup(MAKEWORD(2, 2), &wsaData);
+    wsa_started = (WSAStartup(MAKEWORD(2, 2), &wsaData) == 0);
 #endif
     udp_socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 }
@@ -432,62 +497,86 @@ void OpenRGBWallpaperEnginePlugin::CloseSocket()
         udp_socket = INVALID_SOCKET;
     }
 #ifdef _WIN32
-    WSACleanup();
+    if (wsa_started)
+    {
+        WSACleanup();
+        wsa_started = false;
+    }
 #endif
 }
 
-void OpenRGBWallpaperEnginePlugin::SendDatagram(const WallpaperDeviceConfig& dev, const QByteArray& data)
+void OpenRGBWallpaperEnginePlugin::SendDatagram(const QString& host, int port, const QByteArray& data)
 {
-    if (udp_socket == INVALID_SOCKET || dev.host.isEmpty()) return;
-    
+    if (udp_socket == INVALID_SOCKET || host.isEmpty()) return;
+
     sockaddr_in dest;
     std::memset(&dest, 0, sizeof(dest));
     dest.sin_family = AF_INET;
-    dest.sin_port = htons(dev.port);
-    
-#ifdef _WIN32
-    inet_pton(AF_INET, dev.host.toStdString().c_str(), &dest.sin_addr);
-#else
-    dest.sin_addr.s_addr = inet_addr(dev.host.toStdString().c_str());
-#endif
-    
+    dest.sin_port = htons(port);
+
+    if (inet_pton(AF_INET, host.toStdString().c_str(), &dest.sin_addr) != 1) return;
+
     sendto(udp_socket, data.constData(), data.size(), 0, (struct sockaddr*)&dest, sizeof(dest));
 }
 
 void OpenRGBWallpaperEnginePlugin::SendRGBData(const WallpaperDeviceConfig& dev)
 {
     if (udp_socket == INVALID_SOCKET) return;
-    
-    // Send Settings packet if config changed
-    QByteArray settings_pkt = CreateSettingsPacket(dev);
-    if (last_settings_map[dev.port] != settings_pkt)
+
+    // Snapshot the config under the lock; this runs on OpenRGB device threads
+    // while the UI thread may be editing the same device.
+    QString                 host;
+    int                     port;
+    int                     target_leds;
+    RGBControllerInterface* controller;
+    QByteArray              settings_pkt;
+    bool                    send_settings = false;
     {
-        SendDatagram(dev, settings_pkt);
-        last_settings_map[dev.port] = settings_pkt;
+        std::lock_guard<std::mutex> lock(config_mutex);
+        host        = dev.host;
+        port        = dev.port;
+        controller  = dev.controller;
+
+        SizeGrid grid = GetGridSize(dev.size, dev.tier);
+        target_leds = grid.w * grid.h;
+
+        // Send Settings packet if config changed
+        settings_pkt = CreateSettingsPacket(dev);
+        if (last_settings_map[port] != settings_pkt)
+        {
+            last_settings_map[port] = settings_pkt;
+            send_settings = true;
+        }
     }
-    
-    // Resolve target grid sizes
-    SizeGrid grid = GetGridSize(dev.size, dev.tier);
-    int target_leds = grid.w * grid.h;
-    
+
+    if (send_settings)
+    {
+        SendDatagram(host, port, settings_pkt);
+    }
+
     // Convert current RGBColor buffer to R, G, B bytes
     std::vector<unsigned char> source_colors;
-    source_colors.reserve(dev.controller->GetLEDCount() * 3);
-    for (unsigned int color_idx = 0; color_idx < dev.controller->GetLEDCount(); color_idx++)
+    if (controller)
     {
-        source_colors.push_back(RGBGetRValue(dev.controller->GetColor(color_idx)));
-        source_colors.push_back(RGBGetGValue(dev.controller->GetColor(color_idx)));
-        source_colors.push_back(RGBGetBValue(dev.controller->GetColor(color_idx)));
+        unsigned int led_count = controller->GetLEDCount();
+        source_colors.reserve(led_count * 3);
+        for (unsigned int color_idx = 0; color_idx < led_count; color_idx++)
+        {
+            RGBColor color = controller->GetColor(color_idx);
+            source_colors.push_back(RGBGetRValue(color));
+            source_colors.push_back(RGBGetGValue(color));
+            source_colors.push_back(RGBGetBValue(color));
+        }
     }
-    
+
     // Interpolate the colors to fit the grid matrix
     std::vector<unsigned char> interpolated = InterpolateColors(source_colors, target_leds);
-    
+
     // Create and stream color packets
     std::vector<QByteArray> pkts = CreateColorPackets(interpolated);
     for (const QByteArray& pkt : pkts)
     {
-        SendDatagram(dev, pkt);
+        SendDatagram(host, port, pkt);
     }
 }
 
@@ -512,7 +601,7 @@ QByteArray OpenRGBWallpaperEnginePlugin::CreateSettingsPacket(const WallpaperDev
     packet.append((char)dev.shape);
     packet.append((char)dev.radius);
     packet.append((char)dev.padding);
-    packet.append((char)60); // Default FPS inside packet format
+    packet.append((char)std::clamp(dev.fps, WALLPAPER_FPS_MIN, WALLPAPER_FPS_MAX)); // Target FPS
     packet.append((char)dev.cover_stretch);
     packet.append((char)0);  // CpuUsagePauseValue = 0
     

@@ -20,6 +20,8 @@
 #include <map>
 #include <vector>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include "OpenRGBPluginInterface.h"
 
 // Define platform-specific socket types
@@ -36,28 +38,39 @@
 #define closesocket close
 #endif
 
-// Configuration structure for a single wallpaper device
+// Configuration structure for a single wallpaper device.
+// Instances are heap-allocated and never move: the controller's object_ptr
+// points at them and OpenRGB calls back into them from device threads.
 struct WallpaperDeviceConfig
 {
-    void* parent;
-    RGBControllerInterface* controller;
-    RGBController_Setup setup;
-    QString name;
-    QString host;
-    int port;
-    QString size;
-    QString tier;
-    int blur;
-    int shape;
-    int radius;
-    int padding;
-    QString bg_color;
-    QString shutdown_color;
-    QString cover_image;
-    int shutdown_effect;
-    bool show_fps;
-    int cover_stretch;
+    void*                   parent          = nullptr;
+    RGBControllerInterface* controller      = nullptr;
+    bool                    registered      = false;
+    RGBController_Setup     setup{};
+    QString                 name            = "New Display";
+    QString                 host            = "127.0.0.1";
+    int                     port            = 8133;
+    QString                 size            = "16:9 Landscape";
+    QString                 tier            = "Normal";
+    int                     blur            = 20;
+    int                     shape           = 0;
+    int                     radius          = 2;
+    int                     padding         = 0;
+    QString                 bg_color        = "#000000";
+    QString                 shutdown_color  = "#009bde";
+    QString                 cover_image;
+    int                     shutdown_effect = 0;
+    bool                    show_fps        = false;
+    int                     fps             = 60;
+    int                     cover_stretch   = 2;
 };
+
+static const int WALLPAPER_FPS_MIN      = 1;
+static const int WALLPAPER_FPS_MAX      = 60;
+static const int WALLPAPER_FPS_DEFAULT  = 60;
+
+// Cover image path/URL length is sent as one byte in the settings packet
+static const int WALLPAPER_COVER_MAX_BYTES = 255;
 
 class OpenRGBWallpaperEngineWidget;
 class WallpaperRGBController;
@@ -95,7 +108,9 @@ public:
     void                        LoadConfig();
     void                        SaveConfig();
     void                        CreateController(WallpaperDeviceConfig& dev);
-    void                        RecreateControllers();
+    void                        ApplyControllers();
+    void                        AddDevice(std::unique_ptr<WallpaperDeviceConfig> dev);
+    void                        RemoveDevice(int idx);
 
     void                        SendRGBData(const WallpaperDeviceConfig& dev);
 
@@ -106,16 +121,27 @@ private:
     // Native UDP socket
     SOCKET                      udp_socket;
     
+    bool                        wsa_started;
+
     // Configured devices and virtual controllers
-    std::vector<WallpaperDeviceConfig> devices;
-    
+    std::vector<std::unique_ptr<WallpaperDeviceConfig>> devices;
+
+    // Removed devices are kept alive until Unload, because OpenRGB, the GUI or
+    // other plugins can still hold their controller pointer for a while.
+    std::vector<std::unique_ptr<WallpaperDeviceConfig>> retired_devices;
+
+    // Guards device config fields and last_settings_map: the UI thread writes
+    // them, OpenRGB device threads read them in SendRGBData.
+    std::mutex                  config_mutex;
+
     std::map<int, QByteArray>   last_settings_map;
     
     friend class OpenRGBWallpaperEngineWidget;
     
     void                        InitSocket();
     void                        CloseSocket();
-    void                        SendDatagram(const WallpaperDeviceConfig& dev, const QByteArray& data);
+    void                        SendDatagram(const QString& host, int port, const QByteArray& data);
+    void                        BuildSetup(WallpaperDeviceConfig& dev);
     
     QByteArray                  CreateSettingsPacket(const WallpaperDeviceConfig& dev);
     std::vector<QByteArray>     CreateColorPackets(const std::vector<unsigned char>& rgb_data);

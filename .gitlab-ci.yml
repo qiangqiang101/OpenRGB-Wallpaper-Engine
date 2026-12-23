@@ -1,0 +1,198 @@
+#-----------------------------------------------------------#
+# .gitlab-ci.yml                                            #
+#                                                           #
+#   OpenRGB Wallpaper Engine plugin GitLab CI configuration.#
+#   Builds the same plugin API 5 packages as the GitHub     #
+#   workflow (.github/workflows/plugin-builds.yml) on       #
+#   GitLab.com hosted runners.                              #
+#                                                           #
+#   Runs for:                                               #
+#   * tags (creating a release makes one): builds, uploads  #
+#     the files to the package registry and attaches them   #
+#     to the release, creating the release if needed        #
+#   * pushes to main                                        #
+#   * merge requests                                        #
+#   * manual runs (Build -> Pipelines -> Run pipeline)      #
+#                                                           #
+#   SPDX-License-Identifier: GPL-2.0-or-later               #
+#-----------------------------------------------------------#
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
+
+stages:
+  - build
+  - release
+
+variables:
+  BUILD_TYPE: Release
+  ASSET_PREFIX: OpenRGB-Wallpaper-Engine-Plugin-API5
+
+.artifacts: &artifacts
+  artifacts:
+    name: $ASSET_NAME
+    paths:
+      - dist/
+    expire_in: 30 days
+
+#-----------------------------------------------------------#
+# Windows x64: MSVC 2022 and Qt 6.8.3 from OpenRGB's Qt     #
+# packages, the same toolchain as official OpenRGB          #
+#-----------------------------------------------------------#
+"Windows x64":
+  stage: build
+  tags:
+    - saas-windows-medium-amd64
+  variables:
+    ASSET_NAME: $ASSET_PREFIX-qt6-windows-x64
+    QT_PACKAGE: qt-6.8.3-base-tools-core5compat-msvc2022-64.7z
+    QT_DIR: C:\Qt\6.8.3\msvc2022_64
+  script:
+    - |
+      $ErrorActionPreference = 'Stop'
+      function Invoke-Checked([string]$What, [scriptblock]$Command)
+      {
+          & $Command
+          if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)" }
+      }
+
+      # CMake: the one on PATH, else the one bundled with Visual Studio
+      if (-not (Get-Command cmake -ErrorAction SilentlyContinue))
+      {
+          $vswhere  = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs       = & $vswhere -latest -products * -property installationPath
+          $env:Path = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;$env:Path"
+      }
+
+      # Qt 6.8.3 from OpenRGB's Qt packages
+      $sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source
+      if (-not $sevenZip -and (Test-Path "$env:ProgramFiles\7-Zip\7z.exe")) { $sevenZip = "$env:ProgramFiles\7-Zip\7z.exe" }
+      if (-not $sevenZip)
+      {
+          Invoke-Checked 'Installing 7-Zip' { choco install 7zip.portable -y --no-progress }
+          $sevenZip = (Get-Command 7z).Source
+      }
+      Invoke-WebRequest "https://gitlab.com/OpenRGBDevelopers/OpenRGB-Qt-Packages/-/raw/master/$env:QT_PACKAGE" -OutFile "$env:TEMP\$env:QT_PACKAGE"
+      Invoke-Checked 'Extracting Qt' { & $sevenZip x "$env:TEMP\$env:QT_PACKAGE" -oC:\Qt\6.8.3 -y | Out-Null }
+
+      # Build
+      $buildDir = "build/$env:ASSET_NAME"
+      Invoke-Checked 'CMake configuration' { cmake -S OpenRGB-Wallpaper-Engine-Plugin -B $buildDir -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_CONFIGURATION_TYPES=$env:BUILD_TYPE" "-DCMAKE_PREFIX_PATH=$env:QT_DIR" }
+      Invoke-Checked 'Build' { cmake --build $buildDir --config $env:BUILD_TYPE --target AnOpenRGBWallpaperPlugin --parallel }
+
+      # Package
+      $packageDir = "package/$env:ASSET_NAME"
+      New-Item -ItemType Directory -Force $packageDir, dist | Out-Null
+      $plugin = Get-ChildItem $buildDir -Recurse -File -Filter AnOpenRGBWallpaperPlugin.dll | Select-Object -First 1
+      if (-not $plugin) { throw "AnOpenRGBWallpaperPlugin.dll not found" }
+      Copy-Item $plugin.FullName, LICENSE $packageDir
+      Compress-Archive -Path "$packageDir/*" -DestinationPath "dist/$env:ASSET_NAME.zip" -Force
+  <<: *artifacts
+
+#-----------------------------------------------------------#
+# Linux: native Debian Bookworm containers with Qt 6        #
+#-----------------------------------------------------------#
+"Linux":
+  stage: build
+  image: ${IMAGE_PREFIX}debian:bookworm
+  tags:
+    - $RUNNER
+  variables:
+    ASSET_NAME: $ASSET_PREFIX-qt6-linux-$ARCH
+  parallel:
+    matrix:
+      - ARCH: amd64
+        IMAGE_PREFIX: ""
+        RUNNER: saas-linux-small-amd64
+      - ARCH: i386
+        IMAGE_PREFIX: "i386/"
+        RUNNER: saas-linux-small-amd64
+      - ARCH: arm64
+        IMAGE_PREFIX: "arm64v8/"
+        RUNNER: saas-linux-small-arm64
+  script:
+    - bash tools/ci-build-linux.sh "$ASSET_NAME"
+  <<: *artifacts
+
+# No 32-bit ARM runners: build in an emulated container
+"Linux armhf":
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  tags:
+    - saas-linux-small-amd64
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+    ASSET_NAME: $ASSET_PREFIX-qt6-linux-armhf
+  script:
+    - docker run --privileged --rm tonistiigi/binfmt --install arm
+    - |
+      cid="$(docker create --platform linux/arm/v7 -w /work -e BUILD_TYPE \
+        arm32v7/debian:bookworm bash tools/ci-build-linux.sh "$ASSET_NAME")"
+      docker cp . "$cid:/work"
+      docker start -a "$cid"
+      docker cp "$cid:/work/dist" .
+      docker rm "$cid"
+  <<: *artifacts
+
+#-----------------------------------------------------------#
+# Release: upload every build to the generic package        #
+# registry and link it from the tag's release. Creates the  #
+# release if it doesn't exist yet (tag pushed without one); #
+# otherwise adds links, skipping names already present.     #
+#-----------------------------------------------------------#
+"Release":
+  stage: release
+  image: alpine:3
+  tags:
+    - saas-linux-small-amd64
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    - apk add --no-cache curl jq
+    - |
+      set -eu
+      api="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}"
+      tag_path="$(printf '%s' "$CI_COMMIT_TAG" | jq -sRr @uri)"
+      package_url="$api/packages/generic/openrgb-wallpaper-engine-plugin/$tag_path"
+      auth="JOB-TOKEN: ${CI_JOB_TOKEN}"
+
+      links="[]"
+      for file in dist/*; do
+        name="$(basename "$file")"
+        echo "Uploading $name"
+        curl --fail --silent --show-error --header "$auth" --upload-file "$file" "$package_url/$name"
+        links="$(printf '%s' "$links" | jq -c --arg name "$name" --arg url "$package_url/$name" \
+          '. + [{name: $name, url: $url, link_type: "package"}]')"
+      done
+
+      status="$(curl --silent --output /dev/null --write-out '%{http_code}' --header "$auth" "$api/releases/$tag_path")"
+      if [ "$status" = "404" ]; then
+        echo "Creating release $CI_COMMIT_TAG"
+        jq -n --arg tag "$CI_COMMIT_TAG" --argjson links "$links" \
+          '{tag_name: $tag, name: $tag,
+            description: "OpenRGB Wallpaper Engine plugin \($tag) (plugin API 5).",
+            assets: {links: $links}}' |
+          curl --fail --silent --show-error --header "$auth" --header "Content-Type: application/json" \
+            --data @- "$api/releases" > /dev/null
+      elif [ "$status" = "200" ]; then
+        existing="$(curl --fail --silent --show-error --header "$auth" "$api/releases/$tag_path/assets/links?per_page=100")"
+        printf '%s' "$links" | jq -c '.[]' | while read -r link; do
+          name="$(printf '%s' "$link" | jq -r .name)"
+          if printf '%s' "$existing" | jq -e --arg name "$name" 'any(.[]; .name == $name)' > /dev/null; then
+            echo "Release already links $name"
+            continue
+          fi
+          echo "Linking $name"
+          curl --fail --silent --show-error --header "$auth" --header "Content-Type: application/json" \
+            --data "$link" "$api/releases/$tag_path/assets/links" > /dev/null
+        done
+      else
+        echo "Unexpected HTTP $status looking up release $CI_COMMIT_TAG" >&2
+        exit 1
+      fi

@@ -55,4 +55,6 @@
 5. 在此选项卡中，为每个运行 [RGB Wallpaper](https://github.com/qiangqiang101/RGB-Wallpaper/blob/main/README.CN.md) 的显示器点击一次 **Add Device**：
    * 将主机地址和 **UDP Port** 设为该显示器屏幕上显示的端口（主机 `127.0.0.1`；主显示器使用 `8133`，其他显示器从左到右依次为 `8134`、`8135`……）。新设备会自动使用下一个端口。
    * 配置矩阵设置（宽高比、网格密度、形状、模糊程度），使其与该显示器一致。
+   * 将 **Target FPS** 设置为壁纸的渲染帧率（默认 60）。
+   * 点击 **Cover Image** 旁的 **Choose...** 选择内置的[封面图片](../coverimages.md)，或点击 **Browse...** 使用自己的图片。
 6. 点击 **保存更改 (Save Changes)** 保存配置，即可开始实时同步色彩。

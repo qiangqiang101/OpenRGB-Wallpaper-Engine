@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(AnOpenRGBWallpaperPlugin VERSION 1.0.0 LANGUAGES CXX)
+project(AnOpenRGBWallpaperPlugin VERSION 2.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,11 +15,18 @@ set(CMAKE_AUTORCC ON)
 find_package(QT NAMES Qt6 Qt5 COMPONENTS Core Widgets REQUIRED)
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Core Widgets REQUIRED)
 
+# Built-in cover image catalog, generated from the repository's coverimages.md
+set(COVER_IMAGES_MD     "${CMAKE_CURRENT_SOURCE_DIR}/../coverimages.md")
+set(COVER_THUMBNAIL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/CoverThumbnails")
+include(${CMAKE_CURRENT_SOURCE_DIR}/CoverImageCatalog.cmake)
+
 # Source files
 set(SOURCES
     OpenRGBWallpaperEnginePlugin.cpp
     OpenRGBWallpaperEngineWidget.cpp
+    CoverImagePickerDialog.cpp
     OpenRGBWallpaperEnginePlugin.qrc
+    ${CMAKE_CURRENT_BINARY_DIR}/CoverThumbnails.qrc
     OpenRGBWallpaperEngineWidget.ui
 )
 
@@ -27,6 +34,7 @@ set(SOURCES
 set(HEADERS
     OpenRGBWallpaperEnginePlugin.h
     OpenRGBWallpaperEngineWidget.h
+    CoverImagePickerDialog.h
     OpenRGBPluginInterface.h
     RGBControllerInterface.h
     LogManager.h
@@ -40,7 +48,7 @@ add_library(AnOpenRGBWallpaperPlugin MODULE
 )
 
 # Include directories
-target_include_directories(AnOpenRGBWallpaperPlugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(AnOpenRGBWallpaperPlugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 
 # Link against Qt libraries
 target_link_libraries(AnOpenRGBWallpaperPlugin PRIVATE

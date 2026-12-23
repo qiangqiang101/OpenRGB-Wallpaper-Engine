@@ -55,4 +55,6 @@ Upon completion, you will find `AnOpenRGBWallpaperPlugin.dll` (on Windows) or `A
 5. In this tab, click **Add Device** once for each display running [RGB Wallpaper](https://github.com/qiangqiang101/RGB-Wallpaper):
    * Set the host and **UDP Port** to the port that display shows on screen (host `127.0.0.1`; the primary display uses `8133`, the others `8134`, `8135`, … from left to right). New devices get the next port automatically.
    * Configure Matrix settings (Aspect Ratio, Grid Density, Shapes, Blur) to match that display.
+   * Set **Target FPS** to the frame rate the wallpaper should render at (default 60).
+   * Click **Choose...** next to **Cover Image** to pick one of the built-in [cover images](../coverimages.md), or **Browse...** to use your own.
 6. Click **Save Changes** to persist the configuration and start syncing colors in real time.

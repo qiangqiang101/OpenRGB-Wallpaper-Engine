@@ -4,7 +4,9 @@ on:
   push:
     branches:
       - main
-      - plugin-api-4
+  release:
+    types:
+      - published
   workflow_dispatch:
     inputs:
       source_branch:
@@ -14,7 +16,6 @@ on:
         type: choice
         options:
           - main
-          - plugin-api-4
 
 permissions:
   contents: read
@@ -49,6 +50,10 @@ jobs:
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             source_branch="$INPUT_BRANCH"
             source_ref="$INPUT_BRANCH"
+          elif [[ "$EVENT_NAME" == "release" ]]; then
+            # Releases build their tag; label them as main
+            source_branch="main"
+            source_ref="$PUSH_SHA"
           else
             source_branch="$PUSH_BRANCH"
             source_ref="$PUSH_SHA"
@@ -57,10 +62,6 @@ jobs:
             main)
               api_version="5"
               matrix='{"include":[{"target":"qt6-windows-x64","os":"windows","runner":"windows-2022","qt_version":"6.8.3","qt_host":"windows","qt_arch":"win64_msvc2022_64","cmake_arch":"x64"},{"target":"qt6-linux-amd64","os":"linux","runner":"ubuntu-24.04","platform":"linux/amd64","qt_package":"qt6-base-dev"},{"target":"qt6-linux-i386","os":"linux","runner":"ubuntu-24.04","platform":"linux/386","qt_package":"qt6-base-dev"},{"target":"qt6-linux-arm64","os":"linux","runner":"ubuntu-24.04","platform":"linux/arm64","qt_package":"qt6-base-dev"},{"target":"qt6-linux-armhf","os":"linux","runner":"ubuntu-24.04","platform":"linux/arm/v7","qt_package":"qt6-base-dev"}]}'
-              ;;
-            plugin-api-4)
-              api_version="4"
-              matrix='{"include":[{"target":"qt5-windows-x64","os":"windows","runner":"windows-2022","qt_version":"5.15.2","qt_host":"windows","qt_arch":"win64_msvc2019_64","cmake_arch":"x64"},{"target":"qt5-windows-x86","os":"windows","runner":"windows-2022","qt_version":"5.15.2","qt_host":"windows","qt_arch":"win32_msvc2019","cmake_arch":"Win32"},{"target":"qt5-linux-amd64","os":"linux","runner":"ubuntu-24.04","platform":"linux/amd64","qt_package":"qtbase5-dev"},{"target":"qt5-linux-i386","os":"linux","runner":"ubuntu-24.04","platform":"linux/386","qt_package":"qtbase5-dev"},{"target":"qt5-linux-arm64","os":"linux","runner":"ubuntu-24.04","platform":"linux/arm64","qt_package":"qtbase5-dev"},{"target":"qt5-linux-armhf","os":"linux","runner":"ubuntu-24.04","platform":"linux/arm/v7","qt_package":"qtbase5-dev"}]}'
               ;;
             *)
               echo "Unsupported branch: $source_branch" >&2
@@ -164,3 +165,26 @@ jobs:
           name: ${{ env.ASSET_NAME }}
           path: dist/${{ env.ASSET_NAME }}.*
           if-no-files-found: error
+
+  release:
+    name: Attach builds to release
+    needs: build
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"

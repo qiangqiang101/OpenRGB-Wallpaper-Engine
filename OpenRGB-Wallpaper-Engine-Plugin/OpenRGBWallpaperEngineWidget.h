@@ -28,6 +28,7 @@ private slots:
     void OnSelectBgColor();
     void OnSelectSdColor();
     void OnBrowseCoverImage();
+    void OnChooseCoverImage();
     void OnApplyChanges();
     void OnSaveChanges();
 
